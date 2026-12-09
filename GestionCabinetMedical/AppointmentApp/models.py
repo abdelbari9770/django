@@ -1,6 +1,7 @@
 from django.core.exceptions import ValidationError
 from django.core.validators import FileExtensionValidator
 from django.db import models
+from django.urls import reverse
 from django.utils import timezone
 
 
@@ -30,6 +31,8 @@ class Appointment(models.Model):
     )
 
     class Meta:
+        verbose_name = "Rendez-vous"
+        verbose_name_plural = "Rendez-vous"
         ordering = ['appointment_date']
         constraints = [
             models.UniqueConstraint(
@@ -52,6 +55,9 @@ class Appointment(models.Model):
             raise ValidationError(
                 {'appointment_date': "La date du rendez-vous doit être postérieure à maintenant."}
             )
+
+    def get_absolute_url(self):
+        return reverse('detail_rdv_generic', args=[self.pk])
 
     def __str__(self):
         return f"{self.patient} → {self.doctor} ({self.appointment_date:%d/%m/%Y %H:%M})"
