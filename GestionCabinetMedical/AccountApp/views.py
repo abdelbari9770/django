@@ -1,16 +1,59 @@
-from django.http import HttpResponse
+from functools import wraps
+
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.mixins import LoginRequiredMixin
+from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.views.decorators.http import require_POST
-from django.views.generic import DeleteView, ListView, UpdateView
+from django.views.generic import CreateView, DeleteView, ListView, UpdateView
 
 from AppointmentApp.models import Appointment
 
+from .forms import PatientCreationForm
 from .models import Doctor, Patient
 
 
 # ---------------------------------------------------------------------------
-# Partie IV - Function-Based Views
+# Accès réservé aux patients connectés
+# ---------------------------------------------------------------------------
+
+def patient_required(view_func):
+    """Un utilisateur sans objet patient (ex. médecin) reçoit une réponse 403."""
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not hasattr(request.user, 'patient'):
+            return HttpResponseForbidden("Accès réservé aux patients.")
+        return view_func(request, *args, **kwargs)
+    return wrapper
+
+
+class PatientRequiredMixin(LoginRequiredMixin):
+    """Non connecté -> page de login ; connecté mais pas patient -> 403."""
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        if not hasattr(request.user, 'patient'):
+            return HttpResponseForbidden("Accès réservé aux patients.")
+        return super().dispatch(request, *args, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# Page d'accueil & authentification
+# ---------------------------------------------------------------------------
+
+def home(request):
+    return render(request, 'AccountApp/home.html')
+
+
+class Register(CreateView):
+    form_class = PatientCreationForm
+    template_name = 'registration/register.html'
+    success_url = reverse_lazy('login')
+
+
+# ---------------------------------------------------------------------------
+# Bonjour & médecins
 # ---------------------------------------------------------------------------
 
 def bonjour(request, classe):
@@ -23,23 +66,18 @@ def ListMedecin(request):
     return render(request, 'AccountApp/list_medecin.html', context)
 
 
+class ListMedecinView(ListView):
+    model = Doctor
+    template_name = 'AccountApp/list_medecin.html'
+    context_object_name = 'doctors'
+    ordering = ['username']
+
+
 def DetailMedecin(request, id):
     doctor = get_object_or_404(Doctor, pk=id)  # 404 si le médecin n'existe pas
     appointments = doctor.appointments.select_related('patient')
     context = {'doctor': doctor, 'appointments': appointments}
     return render(request, 'AccountApp/detail_medecin.html', context)
-
-
-# ---------------------------------------------------------------------------
-# Partie V - Vues génériques et formulaires (CRUD selon la liste des RDV)
-# ---------------------------------------------------------------------------
-
-class ListMedecinView(ListView):
-    """Réécriture de ListMedecin avec ListView (même gabarit que la partie IV)."""
-    model = Doctor
-    template_name = 'AccountApp/list_medecin.html'
-    context_object_name = 'doctors'
-    ordering = ['username']
 
 
 class ListPatient(ListView):
@@ -49,44 +87,55 @@ class ListPatient(ListView):
     ordering = ['username']
 
 
-def MesRdv(request, patient_id):
-    patient = get_object_or_404(Patient, pk=patient_id)  # 404 si le patient n'existe pas
-    rdvs = Appointment.objects.filter(patient=patient).order_by('appointment_date')
-    context = {'patient': patient, 'rdvs': rdvs}
-    return render(request, 'AccountApp/mes_rdv.html', context)
+# ---------------------------------------------------------------------------
+# CRUD RendezVous du patient connecté
+# ---------------------------------------------------------------------------
+
+@login_required
+@patient_required
+def MesRdv(request):
+    rdvs = Appointment.objects.filter(patient=request.user.patient).order_by('appointment_date')
+    return render(request, 'AccountApp/mes_rdv.html', {'rdvs': rdvs})
 
 
-class UpdateRdv(UpdateView):
+@login_required
+@patient_required
+def DetailRdv(request, pk):
+    # 404 si le RDV n'existe pas ou n'appartient pas au patient connecté
+    rdv = get_object_or_404(Appointment, pk=pk, patient=request.user.patient)
+    return render(request, 'AppointmentApp/detail_rdv.html', {'rdv': rdv})
+
+
+class UpdateRdv(PatientRequiredMixin, UpdateView):
     model = Appointment
     fields = ['appointment_date', 'reason']  # le statut n'est pas modifiable par le patient
     template_name = 'AccountApp/update_rdv.html'
     context_object_name = 'rdv'
+    success_url = reverse_lazy('mes_rdv')
 
     def get_queryset(self):
-        # Modification possible uniquement tant que le RDV est « En attente »
-        # et seulement pour un RDV de ce patient
+        # Modifiable uniquement tant que le RDV est « En attente »
         return Appointment.objects.filter(
+            patient=self.request.user.patient,
             status=Appointment.Status.PENDING,
-            patient_id=self.kwargs['patient_id'],
         )
 
-    def get_success_url(self):
-        return reverse('mes_rdv', args=[self.kwargs['patient_id']])
 
-
+@login_required
+@patient_required
 @require_POST
-def AnnulerRdv(request, patient_id, pk):
-    rdv = get_object_or_404(Appointment, pk=pk, patient_id=patient_id)
+def AnnulerRdv(request, pk):
+    rdv = get_object_or_404(Appointment, pk=pk, patient=request.user.patient)
     rdv.status = Appointment.Status.CANCELLED
     rdv.save(update_fields=['status', 'updated_at'])
-    return redirect('mes_rdv', patient_id=patient_id)
+    return redirect('mes_rdv')
 
 
-class DeleteRdv(DeleteView):
+class DeleteRdv(PatientRequiredMixin, DeleteView):
     model = Appointment
     template_name = 'AccountApp/delete_rdv.html'
     context_object_name = 'rdv'
-    success_url = reverse_lazy('list_patient')
+    success_url = reverse_lazy('mes_rdv')
 
     def get_queryset(self):
-        return Appointment.objects.filter(patient_id=self.kwargs['patient_id'])
+        return Appointment.objects.filter(patient=self.request.user.patient)

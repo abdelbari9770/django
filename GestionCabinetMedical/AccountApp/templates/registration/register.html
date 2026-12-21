@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Register</title></head>
+<body>
+<h1>Créer un compte patient</h1>
+<form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">S'inscrire</button>
+</form>
+<p>Déjà un compte ? <a href="{% url 'login' %}">Login</a></p>
+<a href="{% url 'home' %}">« Retour à l'accueil</a>
+</body>
+</html>

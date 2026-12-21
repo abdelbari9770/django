@@ -1,8 +1,9 @@
-from django.http import Http404
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import render
+from django.urls import reverse_lazy
 from django.views.generic import CreateView, DetailView, ListView
 
-from AccountApp.models import Patient
+from AccountApp.models import Doctor, Specialty
+from AccountApp.views import PatientRequiredMixin
 
 from .forms import AppointmentForm
 from .models import Appointment
@@ -15,29 +16,12 @@ STATUTS_URL = {
 }
 
 
-# ---------------------------------------------------------------------------
-# Partie IV - Function-Based Views
-# ---------------------------------------------------------------------------
-
 def RdvParStatut(request, status):
     statut = STATUTS_URL[status]
     rdvs = Appointment.objects.filter(status=statut).select_related('doctor', 'patient')
     context = {'rdvs': rdvs, 'statut': statut.label}
     return render(request, 'AppointmentApp/rdv_par_statut.html', context)
 
-
-def DetailRdv(request, patient_id, rdv_id):
-    try:
-        # 404 si le RDV n'existe pas ou s'il n'appartient pas à ce patient
-        rdv = Appointment.objects.get(pk=rdv_id, patient_id=patient_id)
-    except Appointment.DoesNotExist:
-        raise Http404("Rendez-vous introuvable pour ce patient")
-    return render(request, 'AppointmentApp/detail_rdv.html', {'rdv': rdv})
-
-
-# ---------------------------------------------------------------------------
-# Partie V - CRUD AppointmentApp
-# ---------------------------------------------------------------------------
 
 class ListRdv(ListView):
     model = Appointment
@@ -51,22 +35,28 @@ class DetailRdvView(DetailView):
     context_object_name = 'rdv'
 
 
-class PrendreRdv(CreateView):
+class PrendreRdv(PatientRequiredMixin, CreateView):
     model = Appointment
     form_class = AppointmentForm  # champs : doctor, appointment_date, reason
     template_name = 'AppointmentApp/prendre_rdv.html'
+    success_url = reverse_lazy('mes_rdv')
 
-    def dispatch(self, request, *args, **kwargs):
-        self.patient = get_object_or_404(Patient, pk=kwargs['patient_id'])
-        return super().dispatch(request, *args, **kwargs)
+    def get_form(self, form_class=None):
+        form = super().get_form(form_class)
+        # Filtre éventuel de la liste des médecins par spécialité (?specialite=<id>)
+        specialite = self.request.GET.get('specialite')
+        if specialite:
+            form.fields['doctor'].queryset = Doctor.objects.filter(specialties__id=specialite)
+        return form
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['patient'] = self.patient
+        context['specialites'] = Specialty.objects.order_by('name')
+        context['specialite_choisie'] = self.request.GET.get('specialite', '')
         return context
 
     def form_valid(self, form):
-        # Le patient vient de l'URL, pas du formulaire
-        form.instance.patient = self.patient
+        # Le patient n'est pas choisi : c'est le patient connecté
+        form.instance.patient = self.request.user.patient
         form.instance.status = Appointment.Status.PENDING
-        return super().form_valid(form)  # redirige vers get_absolute_url()
+        return super().form_valid(form)

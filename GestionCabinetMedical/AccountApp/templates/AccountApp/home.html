@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"><title>Hello Page</title></head>
+<body>
+<h1>Hello Page</h1>
+<ul>
+    {% if user.is_authenticated %}
+        <li>Hello, {{ user.username }}</li>
+        <li>
+            <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit">Logout</button>
+            </form>
+        </li>
+    {% else %}
+        <li><a href="{% url 'login' %}">Login</a></li>
+        <li><a href="{% url 'register' %}">Register</a></li>
+    {% endif %}
+</ul>
+
+<h2>Menu</h2>
+<ul>
+    <li><a href="{% url 'mes_rdv' %}">Mes rendez-vous</a></li>
+    <li><a href="{% url 'prendre_rdv' %}">Prendre rendez-vous</a></li>
+    <li><a href="{% url 'list_medecin' %}">Liste des médecins</a></li>
+</ul>
+</body>
+</html>

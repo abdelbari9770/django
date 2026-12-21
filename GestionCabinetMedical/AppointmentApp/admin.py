@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 from django.contrib import admin
+from django.db.models import Sum
 from django.utils import timezone
 
 from .models import Appointment
@@ -31,7 +32,7 @@ class DateRangeFilter(admin.SimpleListFilter):
         return queryset
 
 
-class AppointmentInline(admin.StackedInline):
+class AppointmentInline(admin.TabularInline):
     """Historique des rendez-vous affiché dans la fiche du patient."""
     model = Appointment
     extra = 0
@@ -40,7 +41,8 @@ class AppointmentInline(admin.StackedInline):
 
 @admin.register(Appointment)
 class AppointmentAdmin(admin.ModelAdmin):
-    list_display = ('appointment_date', 'doctor', 'patient', 'duration_minutes', 'status')
+    list_display = ('appointment_date', 'doctor', 'patient', 'duration_minutes', 'status',
+                    'duree_confirmee_du_jour')
     list_filter = ('status', 'doctor', DateRangeFilter)
     search_fields = (
         'patient__last_name',
@@ -59,6 +61,16 @@ class AppointmentAdmin(admin.ModelAdmin):
         ("Suivi", {"fields": ("created_at", "updated_at")}),
     )
     actions = ['confirmer_rendez_vous', 'annuler_rendez_vous']
+
+    @admin.display(description="Durée confirmée du jour (médecin)")
+    def duree_confirmee_du_jour(self, obj):
+        # Durée totale (en minutes) des RDV confirmés du jour pour le médecin de ce RDV
+        total = Appointment.objects.filter(
+            doctor=obj.doctor,
+            status=Appointment.Status.CONFIRMED,
+            appointment_date__date=timezone.localdate(),
+        ).aggregate(total=Sum('duration_minutes'))['total']
+        return f"{total or 0} min"
 
     @admin.action(description="Confirmer les rendez-vous sélectionnés")
     def confirmer_rendez_vous(self, request, queryset):

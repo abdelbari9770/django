@@ -2,12 +2,24 @@
 <html lang="fr">
 <head><meta charset="UTF-8"><title>Prendre un rendez-vous</title></head>
 <body>
-<h1>Prendre un rendez-vous pour {{ patient.username }}</h1>
+<h1>Prendre un rendez-vous</h1>
+
+<form method="get">
+    <label for="specialite">Filtrer les médecins par spécialité :</label>
+    <select name="specialite" id="specialite">
+        <option value="">Toutes</option>
+        {% for s in specialites %}
+            <option value="{{ s.id }}" {% if s.id|stringformat:"s" == specialite_choisie %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+    </select>
+    <button type="submit">Filtrer</button>
+</form>
+
 <form method="post">
     {% csrf_token %}
     {{ form.as_p }}
     <button type="submit">Enregistrer</button>
 </form>
-<a href="{% url 'mes_rdv' patient.id %}">« Retour à mes rendez-vous</a>
+<a href="{% url 'mes_rdv' %}">« Retour à mes rendez-vous</a>
 </body>
 </html>
